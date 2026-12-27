@@ -54,7 +54,7 @@
         <button onclick="hangUp()">End</button>
       </div>
     </header>
-    <div id="connBar">Server se jud raha hai...</div>
+    <div Connecting to server..</div>
 
     <div id="joinBox">
       <input id="username" placeholder="Aapka naam" />
@@ -224,7 +224,7 @@
 
     socket.on('disconnect', () => {
       connBar.style.color = '#f87171';
-      connBar.textContent = 'Disconnected — reconnect ho raha hai';
+      connBar.textContent = 'Disconnected — reconnecting...';
     });
 
     socket.on('user-online', ({ username, socketId }) => {
@@ -235,7 +235,7 @@
       list.appendChild(d);
       list.scrollTop = list.scrollHeight;
       if (socketId !== socket.id) {
-        pushAlert('Online Alert', username + ' chat mein online aa gaye', 740);
+        pushAlert('Online Alert', username + ' is now online', 740);
       }
     });
 
