@@ -15,43 +15,15 @@ if (!fs.existsSync(uploadsDir)) fs.mkdirSync(uploadsDir);
 app.use(express.static(path.join(__dirname, 'public')));
 app.use('/uploads', express.static(uploadsDir));
 
-const storage = multer.diskStorage({
-  destination: (req, file, cb) => cb(null, uploadsDir),
-  filename: (req, file, cb) => {
-    const safe = file.originalname.replace(/[^a-zA-Z0-9._-]/g, '_');
-    cb(null, `${Date.now()}-${safe}`);
-  }
-});
-
-const allowedTypes = new Set([
-  'image/jpeg',
-  'image/png',
-  'image/webp',
-  'image/gif',
-  'application/pdf'
-]);
-
 const upload = multer({
-  storage,
-  limits: { fileSize: 15 * 1024 * 1024 },
-  fileFilter: (req, file, cb) => {
-    if (allowedTypes.has(file.mimetype)) cb(null, true);
-    else cb(new Error('Sirf image aur PDF files allowed hain.'));
-  }
-});
-
-const defaultStun = 'stun:' + 'stun.l.goo' + 'gle.com:19302';
-
-app.get('/rtc-config', (req, res) => {
-  const iceServers = [{ urls: defaultStun }];
-  if (process.env.TURN_URL) {
-    iceServers.push({
-      urls: process.env.TURN_URL,
-      username: process.env.TURN_USERNAME || '',
-      credential: process.env.TURN_CREDENTIAL || ''
-    });
-  }
-  res.json({ iceServers });
+  storage: multer.diskStorage({
+    destination: (req, file, cb) => cb(null, uploadsDir),
+    filename: (req, file, cb) => {
+      const safe = file.originalname.replace(/[^a-zA-Z0-9._-]/g, '_');
+      cb(null, `${Date.now()}-${safe}`);
+    }
+  }),
+  limits: { fileSize: 15 * 1024 * 1024 }
 });
 
 app.post('/upload', upload.single('file'), (req, res) => {
@@ -65,68 +37,66 @@ app.post('/upload', upload.single('file'), (req, res) => {
 
 io.on('connection', (socket) => {
   socket.on('join-room', ({ room, username }) => {
-    const cleanRoom = (room || 'dost123').trim();
-    const cleanName = (username || 'User').trim();
-    socket.join(cleanRoom);
-    socket.data.room = cleanRoom;
-    socket.data.username = cleanName;
-    io.to(cleanRoom).emit('system-message', `${cleanName} chat mein jud gaye.`);
+    const r = String(room || 'dost123').trim();
+    const u = String(username || 'User').trim();
+    socket.join(r);
+    io.to(r).emit('system-message', `${u} chat mein jud gaye.`);
   });
 
-  socket.on('chat-message', (payload) => {
-    const room = socket.data.room || payload.room || 'dost123';
-    socket.join(room);
-    io.to(room).emit('chat-message', {
-      ...payload,
-      id: `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+  socket.on('chat-message', (data) => {
+    const r = String(data.room || 'dost123').trim();
+    socket.join(r);
+    io.to(r).emit('chat-message', {
+      id: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
       senderId: socket.id,
-      senderName: socket.data.username || payload.username || 'User',
+      senderName: data.username || 'User',
+      type: data.type || 'text',
+      text: data.text || '',
+      fileUrl: data.fileUrl || '',
+      fileName: data.fileName || '',
+      viewOnce: Boolean(data.viewOnce),
+      disappear: Boolean(data.disappear),
       time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
     });
   });
 
   socket.on('snap-opened', ({ room, messageId, fileUrl }) => {
-    io.to(room).emit('remove-message', { messageId });
+    io.to(String(room || 'dost123').trim()).emit('remove-message', { messageId });
     if (fileUrl && fileUrl.startsWith('/uploads/')) {
       fs.unlink(path.join(uploadsDir, path.basename(fileUrl)), () => {});
     }
   });
 
-  socket.on('call-request', ({ room, callType }) => {
-    socket.to(room).emit('call-request', {
-      callType,
-      from: socket.data.username || 'User'
-    });
+  socket.on('call-request', ({ room, callType, from }) => {
+    const r = String(room || 'dost123').trim();
+    socket.join(r);
+    socket.to(r).emit('call-request', { callType, from: from || 'User' });
   });
 
   socket.on('call-accepted', ({ room, callType }) => {
-    socket.to(room).emit('call-accepted', { callType });
+    socket.to(String(room || 'dost123').trim()).emit('call-accepted', { callType });
   });
 
-  socket.on('call-rejected', ({ room }) => {
-    socket.to(room).emit('call-rejected', {
-      by: socket.data.username || 'User'
-    });
+  socket.on('call-rejected', ({ room, by }) => {
+    socket.to(String(room || 'dost123').trim()).emit('call-rejected', { by: by || 'User' });
   });
 
   socket.on('webrtc-offer', ({ room, offer, callType }) => {
-    socket.to(room).emit('webrtc-offer', { offer, callType });
+    socket.to(String(room || 'dost123').trim()).emit('webrtc-offer', { offer, callType });
   });
 
   socket.on('webrtc-answer', ({ room, answer }) => {
-    socket.to(room).emit('webrtc-answer', { answer });
+    socket.to(String(room || 'dost123').trim()).emit('webrtc-answer', { answer });
   });
 
   socket.on('webrtc-ice', ({ room, candidate }) => {
-    socket.to(room).emit('webrtc-ice', { candidate });
+    socket.to(String(room || 'dost123').trim()).emit('webrtc-ice', { candidate });
   });
 
   socket.on('end-call', ({ room }) => {
-    socket.to(room).emit('end-call');
+    socket.to(String(room || 'dost123').trim()).emit('end-call');
   });
 });
 
 const PORT = process.env.PORT || 3000;
-server.listen(PORT, () => {
-  console.log(`Server running on port ${PORT}`);
-});
+server.listen(PORT, () => console.log(`Server started on ${PORT}`));
