@@ -42,8 +42,8 @@ const upload = multer({
 
 app.get('/rtc-config', (req, res) => {
   const iceServers = [
-    { urls: 'stun:' + 'https://google.com' },
-    { urls: 'stun:' + 'https://google.com' }
+    { urls: 'stun:https://google.com' },
+    { urls: 'stun:https://google.com' }
   ];
   if (process.env.TURN_URL) {
     iceServers.push({
