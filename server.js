@@ -40,6 +40,21 @@ const upload = multer({
   }
 });
 
+app.get('/rtc-config', (req, res) => {
+  const iceServers = [
+    { urls: 'stun:' + 'https://google.com' },
+    { urls: 'stun:' + 'https://google.com' }
+  ];
+  if (process.env.TURN_URL) {
+    iceServers.push({
+      urls: process.env.TURN_URL,
+      username: process.env.TURN_USERNAME || '',
+      credential: process.env.TURN_CREDENTIAL || ''
+    });
+  }
+  res.json({ iceServers });
+});
+
 app.post('/upload', upload.single('file'), (req, res) => {
   if (!req.file) return res.status(400).json({ error: 'File nahi mili' });
   res.json({
@@ -77,8 +92,26 @@ io.on('connection', (socket) => {
     }
   });
 
+  socket.on('call-request', ({ room, callType }) => {
+    socket.to(room).emit('call-request', {
+      callType,
+      from: socket.data.username || 'User',
+      fromId: socket.id
+    });
+  });
+
+  socket.on('call-accepted', ({ room, callType }) => {
+    socket.to(room).emit('call-accepted', { callType });
+  });
+
+  socket.on('call-rejected', ({ room }) => {
+    socket.to(room).emit('call-rejected', {
+      by: socket.data.username || 'User'
+    });
+  });
+
   socket.on('webrtc-offer', ({ room, offer, callType }) => {
-    socket.to(room).emit('webrtc-offer', { offer, callType, from: socket.data.username });
+    socket.to(room).emit('webrtc-offer', { offer, callType });
   });
 
   socket.on('webrtc-answer', ({ room, answer }) => {
