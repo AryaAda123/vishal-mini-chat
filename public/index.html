@@ -230,7 +230,7 @@
     socket.on('user-online', ({ username, socketId }) => {
       const d = document.createElement('div');
       d.style.cssText = 'text-align:center;font-size:12px;color:#4ade80;';
-      d.textContent = username + ' online aa gaye.';
+      d.textContent = username + ' is now online.';
       const list = document.getElementById('messages');
       list.appendChild(d);
       list.scrollTop = list.scrollHeight;
