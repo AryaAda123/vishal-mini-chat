@@ -39,8 +39,13 @@ io.on('connection', (socket) => {
   socket.on('join-room', ({ room, username }) => {
     const r = String(room || 'dost123').trim();
     const u = String(username || 'User').trim();
+    const alreadyJoined = socket.data.room === r && socket.data.username === u;
     socket.join(r);
-    io.to(r).emit('system-message', `${u} chat mein jud gaye.`);
+    socket.data.room = r;
+    socket.data.username = u;
+    if (!alreadyJoined) {
+      io.to(r).emit('user-online', { username: u, socketId: socket.id });
+    }
   });
 
   socket.on('chat-message', (data) => {
@@ -54,6 +59,7 @@ io.on('connection', (socket) => {
       text: data.text || '',
       fileUrl: data.fileUrl || '',
       fileName: data.fileName || '',
+      replyTo: data.replyTo || null,
       viewOnce: Boolean(data.viewOnce),
       disappear: Boolean(data.disappear),
       time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
