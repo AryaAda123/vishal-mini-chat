@@ -18,8 +18,8 @@ app.use('/uploads', express.static(uploadsDir));
 const storage = multer.diskStorage({
   destination: (req, file, cb) => cb(null, uploadsDir),
   filename: (req, file, cb) => {
-    const safeName = file.originalname.replace(/[^a-zA-Z0-9._-]/g, '_');
-    cb(null, `${Date.now()}-${safeName}`);
+    const safe = file.originalname.replace(/[^a-zA-Z0-9._-]/g, '_');
+    cb(null, `${Date.now()}-${safe}`);
   }
 });
 
@@ -40,11 +40,10 @@ const upload = multer({
   }
 });
 
+const defaultStun = 'stun:' + 'stun.l.goo' + 'gle.com:19302';
+
 app.get('/rtc-config', (req, res) => {
-  const iceServers = [
-    { urls: ['stun', 'https://google.com', '19302'].join(':') },
-    { urls: ['stun', 'https://google.com', '19302'].join(':') }
-  ];
+  const iceServers = [{ urls: defaultStun }];
   if (process.env.TURN_URL) {
     iceServers.push({
       urls: process.env.TURN_URL,
@@ -66,20 +65,22 @@ app.post('/upload', upload.single('file'), (req, res) => {
 
 io.on('connection', (socket) => {
   socket.on('join-room', ({ room, username }) => {
-    socket.join(room);
-    socket.data.room = room;
-    socket.data.username = username;
-    socket.to(room).emit('system-message', `${username} chat mein jud gaye.`);
+    const cleanRoom = (room || 'dost123').trim();
+    const cleanName = (username || 'User').trim();
+    socket.join(cleanRoom);
+    socket.data.room = cleanRoom;
+    socket.data.username = cleanName;
+    io.to(cleanRoom).emit('system-message', `${cleanName} chat mein jud gaye.`);
   });
 
   socket.on('chat-message', (payload) => {
-    const room = socket.data.room;
-    if (!room) return;
+    const room = socket.data.room || payload.room || 'dost123';
+    socket.join(room);
     io.to(room).emit('chat-message', {
       ...payload,
-      id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      id: `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
       senderId: socket.id,
-      senderName: socket.data.username || 'User',
+      senderName: socket.data.username || payload.username || 'User',
       time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
     });
   });
@@ -87,16 +88,14 @@ io.on('connection', (socket) => {
   socket.on('snap-opened', ({ room, messageId, fileUrl }) => {
     io.to(room).emit('remove-message', { messageId });
     if (fileUrl && fileUrl.startsWith('/uploads/')) {
-      const target = path.join(uploadsDir, path.basename(fileUrl));
-      fs.unlink(target, () => {});
+      fs.unlink(path.join(uploadsDir, path.basename(fileUrl)), () => {});
     }
   });
 
   socket.on('call-request', ({ room, callType }) => {
     socket.to(room).emit('call-request', {
       callType,
-      from: socket.data.username || 'User',
-      fromId: socket.id
+      from: socket.data.username || 'User'
     });
   });
 
@@ -129,5 +128,5 @@ io.on('connection', (socket) => {
 
 const PORT = process.env.PORT || 3000;
 server.listen(PORT, () => {
-  console.log(`Server chal raha hai: http://localhost:${PORT}`);
+  console.log(`Server running on port ${PORT}`);
 });
