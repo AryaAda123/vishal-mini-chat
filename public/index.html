@@ -9,7 +9,7 @@
     body { margin: 0; background: #111; color: #fff; display: flex; justify-content: center; height: 100dvh; }
     .app { width: 100%; max-width: 480px; display: flex; flex-direction: column; background: #18181b; height: 100dvh; }
     header { background: #fffc00; color: #000; padding: 10px 12px; display: flex; justify-content: space-between; align-items: center; font-weight: 700; }
-    .btns button { border: none; background: #000; color: #fffc00; padding: 6px 10px; border-radius: 16px; cursor: pointer; margin-left: 4px; font-size: 12px; }
+    .btns button { border: none; background: #000; color: #fffc00; padding: 6px 9px; border-radius: 16px; cursor: pointer; margin-left: 3px; font-size: 12px; }
     #connBar { background: #27272a; color: #a1a1aa; font-size: 11px; text-align: center; padding: 3px 6px; }
     #joinBox { padding: 20px; display: flex; flex-direction: column; gap: 10px; }
     #joinBox input, #joinBox button { padding: 11px; border-radius: 10px; border: none; font-size: 15px; }
@@ -19,11 +19,15 @@
     #videos { display: none; gap: 6px; padding: 8px; background: #000; }
     #videos video { width: 50%; border-radius: 10px; background: #222; max-height: 200px; object-fit: cover; }
     #messages { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
-    .msg { max-width: 80%; padding: 9px 12px; border-radius: 14px; background: #27272a; align-self: flex-start; word-break: break-word; }
+    .msg { max-width: 82%; padding: 8px 12px; border-radius: 14px; background: #27272a; align-self: flex-start; word-break: break-word; }
     .msg.me { background: #2563eb; align-self: flex-end; }
-    .meta { font-size: 11px; opacity: 0.75; margin-bottom: 4px; }
+    .meta { font-size: 11px; opacity: 0.8; margin-bottom: 4px; display: flex; justify-content: space-between; gap: 10px; align-items: center; }
+    .reply-link { background: none; border: none; color: #fffc00; font-size: 11px; cursor: pointer; padding: 0; font-weight: 600; }
+    .quoted { background: rgba(0, 0, 0, 0.28); border-left: 3px solid #fffc00; padding: 4px 8px; border-radius: 6px; font-size: 12px; margin-bottom: 5px; opacity: 0.9; }
     .msg img { max-width: 100%; border-radius: 10px; margin-top: 4px; display: block; }
     .snap-btn { background: #ef4444; color: #fff; border: none; padding: 7px 12px; border-radius: 10px; cursor: pointer; font-weight: 600; }
+    #replyPreview { display: none; background: #27272a; border-left: 3px solid #fffc00; padding: 6px 10px; font-size: 12px; justify-content: space-between; align-items: center; gap: 8px; }
+    #replyPreview button { background: none; border: none; color: #f87171; font-weight: 700; cursor: pointer; font-size: 14px; }
     .emoji-bar { display: none; padding: 6px 10px; gap: 8px; background: #27272a; font-size: 20px; cursor: pointer; flex-wrap: wrap; }
     .controls { display: flex; flex-direction: column; gap: 6px; padding: 8px; border-top: 1px solid #27272a; }
     .opts { display: flex; gap: 12px; font-size: 12px; }
@@ -43,6 +47,7 @@
     <header>
       <span>Mini Chat With Vishal</span>
       <div class="btns">
+        <button id="notifBtn" onclick="enableNotifications()" title="Notification">🔔</button>
         <button onclick="callUser('audio')">Audio</button>
         <button onclick="callUser('video')">Video</button>
         <button onclick="hangUp()">End</button>
@@ -64,6 +69,10 @@
       </div>
       <audio id="remoteAudio" autoplay></audio>
       <div id="messages"></div>
+      <div id="replyPreview">
+        <span id="replyPreviewText"></span>
+        <button onclick="clearReply()">✕</button>
+      </div>
       <div class="emoji-bar" id="emojiBar">
         <span>😀</span><span>😂</span><span>😍</span><span>🥳</span><span>🔥</span>
         <span>❤️</span><span>👍</span><span>🙏</span><span>😭</span><span>😎</span>
@@ -127,230 +136,59 @@
     let activeSnap = null;
     let pendingType = null;
     let pendingIce = [];
+    let replyTarget = null;
 
-    const showStatus = (t) => {
-      const s = document.getElementById('status');
-      s.textContent = t || '';
-      s.style.display = t ? 'block' : 'none';
-    };
-
-    function enterRoomUI() {
-      document.getElementById('joinBox').style.display = 'none';
-      document.getElementById('chatScreen').style.display = 'flex';
-      socket.emit('join-room', { room, username: user });
-    }
-
-    function joinChat() {
-      user = document.getElementById('username').value.trim() || 'User';
-      room = document.getElementById('room').value.trim() || 'dost123';
-      sessionStorage.setItem('chat_user', user);
-      sessionStorage.setItem('chat_room', room);
-      enterRoomUI();
-    }
-
-    if (room && user) {
-      document.getElementById('username').value = user;
-      document.getElementById('room').value = room;
-      enterRoomUI();
-    }
-
-    socket.on('connect', () => {
-      connBar.style.color = '#4ade80';
-      connBar.textContent = 'Live connected';
-      if (room && user) socket.emit('join-room', { room, username: user });
-    });
-
-    socket.on('disconnect', () => {
-      connBar.style.color = '#f87171';
-      connBar.textContent = 'Disconnected — reconnect ho raha hai';
-    });
-
-    function toggleEmoji() {
-      const b = document.getElementById('emojiBar');
-      b.style.display = b.style.display === 'flex' ? 'none' : 'flex';
-    }
-
-    document.getElementById('emojiBar').onclick = (e) => {
-      if (e.target.tagName === 'SPAN') document.getElementById('textInput').value += e.target.textContent;
-    };
-
-    function sendText() {
-      const el = document.getElementById('textInput');
-      const text = el.value.trim();
-      if (!text) return;
-      socket.emit('chat-message', {
-        room,
-        username: user,
-        type: 'text',
-        text,
-        disappear: document.getElementById('disappear').checked
-      });
-      el.value = '';
-    }
-
-    async function uploadBlob(blob, filename) {
-      const fd = new FormData();
-      fd.append('file', blob, filename);
-      const res = await fetch('/upload', { method: 'POST', body: fd });
-      const data = await res.json();
-      if (!res.ok) return alert(data.error || 'Upload fail');
-      socket.emit('chat-message', {
-        room,
-        username: user,
-        type: data.mimeType === 'application/pdf' ? 'pdf' : 'image',
-        fileUrl: data.url,
-        fileName: data.name,
-        viewOnce: document.getElementById('viewOnce').checked,
-        disappear: document.getElementById('disappear').checked
-      });
-    }
-
-    async function sendFile(el) {
-      const file = el.files[0];
-      if (!file) return;
-      el.value = '';
-      await uploadBlob(file, file.name);
-    }
-
-    async function openCameraSnap() {
+    function playBeep(freq) {
       try {
-camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
-document.getElementById('camPreview').srcObject = camStream;
-document.getElementById('camModal').style.display = 'flex';
-} catch (e) {
-document.getElementById('fallbackCam').click();
-}
-}
-function closeCameraSnap() {
-if (camStream) {
-camStream.getTracks().forEach((t) => t.stop());
-camStream = null;
-}
-document.getElementById('camModal').style.display = 'none';
-}
-function captureAndSendSnap() {
-const v = document.getElementById('camPreview');
-if (!v.videoWidth) return;
-const c = document.createElement('canvas');
-c.width = v.videoWidth;
-c.height = v.videoHeight;
-c.getContext('2d').drawImage(v, 0, 0);
-closeCameraSnap();
-c.toBlob(async (b) => { if (b) await uploadBlob(b, 'snap_' + Date.now() + '.jpg'); }, 'image/jpeg', 0.85);
-}
-socket.on('system-message', (text) => {
-const d = document.createElement('div');
-d.style.cssText = 'text-align:center;font-size:12px;opacity:0.75;';
-d.textContent = text;
-const list = document.getElementById('messages');
-list.appendChild(d);
-list.scrollTop = list.scrollHeight;
-});
-socket.on('chat-message', (m) => {
-const box = document.createElement('div');
-box.className = 'msg' + (m.senderId === socket.id ? ' me' : '');
-box.id = 'item_' + m.id;
-const meta = document.createElement('div');
-meta.className = 'meta';
-meta.textContent = m.senderName + ' • ' + m.time;
-box.appendChild(meta);
-if (m.type === 'text') {
-const p = document.createElement('div');
-p.textContent = m.text;
-box.appendChild(p);
-} else if (m.viewOnce) {
-const b = document.createElement('button');
-b.className = 'snap-btn';
-b.textContent = m.type === 'pdf' ? 'Tap to view PDF Snap' : 'Tap to view Photo Snap';
-b.onclick = () => openSnap(m);
-box.appendChild(b);
-} else if (m.type === 'image') {
-const img = document.createElement('img');
-img.src = m.fileUrl;
-box.appendChild(img);
-} else {
-const a = document.createElement('a');
-a.href = m.fileUrl;
-a.target = '_blank';
-a.style.color = '#fffc00';
-a.textContent = 'PDF: ' + m.fileName;
-box.appendChild(a);
-}
-const list = document.getElementById('messages');
-list.appendChild(box);
-list.scrollTop = list.scrollHeight;
-if (m.disappear) setTimeout(() => box.remove(), 10000);
-});
-function openSnap(m) {
-activeSnap = m;
-const c = document.getElementById('snapContent');
-c.innerHTML = '';
-if (m.type === 'image') {
-const img = document.createElement('img');
-img.src = m.fileUrl;
-c.appendChild(img);
-} else {
-const a = document.createElement('a');
-a.href = m.fileUrl;
-a.target = '_blank';
-a.style.color = '#fffc00';
-a.textContent = 'PDF: ' + m.fileName;
-c.appendChild(a);
-}
-document.getElementById('snapModal').style.display = 'flex';
-}
-function closeSnap() {
-document.getElementById('snapModal').style.display = 'none';
-if (activeSnap) {
-socket.emit('snap-opened', { room, messageId: activeSnap.id, fileUrl: activeSnap.fileUrl });
-activeSnap = null;
-}
-}
-socket.on('remove-message', ({ messageId }) => {
-const el = document.getElementById('item_' + messageId);
-if (el) el.remove();
-});
-function callUser(callType) {
-if (!room) return;
-showStatus((callType === 'video' ? 'Video' : 'Audio') + ' call ja rahi hai...');
-socket.emit('call-request', { room, callType, from: user });
-}
-socket.on('call-request', ({ callType, from }) => {
-pendingType = callType;
-document.getElementById('incomingText').textContent = from + ' ki ' + callType + ' call aa rahi hai';
-document.getElementById('incomingModal').style.display = 'flex';
-});
-async function getSafeMedia(wantVideo) {
-if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return new MediaStream();
-try {
-return await navigator.mediaDevices.getUserMedia({ audio: true, video: wantVideo });
-} catch (e1) {
-if (wantVideo) {
-try { return await navigator.mediaDevices.getUserMedia({ audio: true, video: false }); } catch (e2) {}
-}
-try { return await navigator.mediaDevices.getUserMedia({ audio: false, video: wantVideo }); } catch (e3) {
-return new MediaStream();
-}
-}
-}
-async function setupPeer(callType) {
-stopMedia();
-pendingIce = [];
-document.getElementById('videos').style.display = callType === 'video' ? 'flex' : 'none';
-stream = await getSafeMedia(callType === 'video');
-const lv = document.getElementById('localVideo');
-lv.srcObject = stream;
-lv.play().catch(() => {});
-pc = new RTCPeerConnection(rtcConfig);
-const tracks = stream.getTracks();
-if (tracks.length > 0) {
-tracks.forEach((tr) => pc.addTrack(tr, stream));
-} else {
-pc.addTransceiver('audio', { direction: 'recvonly' });
-if (callType === 'video') pc.addTransceiver('video', { direction: 'recvonly' });
-}
-pc.ontrack = (e) => {
-const rs = (e.streams && e.streams[0]) ? e.streams[0] : new MediaStream([e.track]);
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        const ctx = new Ctx();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.frequency.value = freq || 620;
+        gain.gain.value = 0.08;
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        setTimeout(() => { osc.stop(); ctx.close(); }, 130);
+      } catch (e) {}
+    }
+
+    function enableNotifications() {
+      if (!('Notification' in window)) {
+        return alert('Is browser mein Notification support nahi hai.');
+      }
+      Notification.requestPermission().then((perm) => {
+        if (perm === 'granted') {
+          document.getElementById('notifBtn').textContent = '🔔✓';
+          new Notification('Mini Chat With Vishal', { body: 'Notifications chalu ho gaye hain.' });
+        }
+      });
+    }
+
+    function pushAlert(title, body, freq) {
+      playBeep(freq);
+      if ('Notification' in window && Notification.permission === 'granted') {
+        try {
+          const n = new Notification(title, { body });
+          n.onclick = () => { window.focus(); n.close(); };
+        } catch (e) {}
+      }
+    }
+
+    function setReply(m) {
+      const preview = m.type === 'text' ? m.text : (m.type === 'pdf' ? 'PDF: ' + m.fileName : 'Photo Snap');
+      replyTarget = {
+        id: m.id,
+        senderName: m.senderName,
+        snippet: preview.slice(0, 60)
+      };
+      document.getElementById('replyPreviewText').textContent =
+        '@' + replyTarget.senderName + ': ' + replyTarget.snippet;
+      document.getElementById('replyPreview').style.display = 'flex';
+      document.getElementById('textInput').focus();
+    }
+
+    function clearReply() {
 const rv = document.getElementById('remoteVideo');
 const ra = document.getElementById('remoteAudio');
 rv.srcObject = rs;
@@ -426,6 +264,7 @@ stopMedia();
 document.getElementById('incomingModal').style.display = 'none';
 showStatus('');
 });
+
 </script>
 </body>
 </html>
