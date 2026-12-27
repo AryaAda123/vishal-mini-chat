@@ -109,7 +109,12 @@
     let activeSnap = null;
     let pendingCallType = null;
     let ringInterval = null;
-    let rtcConfig = { iceServers: [{ urls: 'stun:' + 'https://google.com' }] };
+    let rtcConfig = {
+      iceServers: [
+        { urls: 'stun:https://google.com' },
+        { urls: 'stun:https://google.com' }
+      ]
+    };
 
     fetch('/rtc-config')
       .then((r) => r.json())
@@ -213,7 +218,7 @@
       if (msg.senderId !== socket.id) playTone(520, 120);
 
       const box = document.createElement('div');
-box.className = 'msg' + (msg.senderId === socket.id ? ' me' : '');
+      box.className = 'msg' + (msg.senderId === socket.id ? ' me' : '');
       box.id = `msg-${msg.id}`;
 
       const meta = document.createElement('div');
@@ -313,7 +318,7 @@ box.className = 'msg' + (msg.senderId === socket.id ? ' me' : '');
         setCallStatus('Call jud rahi hai...');
         socket.emit('call-accepted', { room: currentRoom, callType: type });
       } catch (err) {
-        alert('Camera ya Mic permission Allow karein.');
+        alert('Call error: ' + err.name + ' - ' + err.message);
         hangUp();
       }
     }
@@ -338,7 +343,7 @@ box.className = 'msg' + (msg.senderId === socket.id ? ' me' : '');
         socket.emit('webrtc-offer', { room: currentRoom, offer, callType });
         setCallStatus('Call connected');
       } catch (err) {
-        alert('Camera ya Mic permission Allow karein.');
+        alert('Call error: ' + err.name + ' - ' + err.message);
         hangUp();
       }
     });
