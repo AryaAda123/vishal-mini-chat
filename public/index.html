@@ -34,7 +34,7 @@
     .modal-actions { display: flex; gap: 12px; margin-top: 16px; }
     .accept { background: #22c55e; color: #fff; border: none; padding: 10px 20px; border-radius: 24px; font-weight: 700; cursor: pointer; }
     .reject { background: #ef4444; color: #fff; border: none; padding: 10px 20px; border-radius: 24px; font-weight: 700; cursor: pointer; }
-    #snapModal img { max-width: 95%; max-height: 75vh; border-radius: 12px; }
+    #snapModal img, #camModal video { max-width: 95%; max-height: 68vh; border-radius: 12px; background: #000; }
   </style>
 </head>
 <body>
@@ -60,6 +60,7 @@
         <video id="localVideo" autoplay muted playsinline></video>
         <video id="remoteVideo" autoplay playsinline></video>
       </div>
+      <audio id="remoteAudio" autoplay></audio>
       <div id="messages"></div>
       <div class="emoji-bar" id="emojiBar">
         <span>😀</span><span>😂</span><span>😍</span><span>🥳</span><span>🔥</span>
@@ -72,14 +73,22 @@
         </div>
         <div class="row">
           <button class="icon-btn" onclick="toggleEmoji()">😊</button>
-          <input type="file" id="camInput" accept="image/*" capture="environment" hidden onchange="sendFile(this)" />
-          <button class="icon-btn" onclick="document.getElementById('camInput').click()">📷</button>
+          <button class="icon-btn" onclick="openCameraSnap()">📷</button>
+          <input type="file" id="fallbackCam" accept="image/*" capture="environment" hidden onchange="sendFile(this)" />
           <input type="file" id="fileInput" accept="image/*,application/pdf" hidden onchange="sendFile(this)" />
           <button class="icon-btn" onclick="document.getElementById('fileInput').click()">📎</button>
           <input type="text" id="textInput" placeholder="Message likhein..." onkeydown="if(event.key==='Enter') sendText()" />
           <button class="send-btn" onclick="sendText()">Send</button>
         </div>
       </div>
+    </div>
+  </div>
+
+  <div id="camModal" class="modal">
+    <video id="camPreview" autoplay muted playsinline></video>
+    <div class="modal-actions">
+      <button class="accept" onclick="captureAndSendSnap()">Snap Bhejein</button>
+      <button class="reject" onclick="closeCameraSnap()">Band Karein</button>
     </div>
   </div>
 
@@ -99,8 +108,21 @@
   <script src="/socket.io/socket.io.js"></script>
   <script>
     const socket = io();
-    const rtcConfig = { iceServers: [{ urls: 'stun:' + 'stun.l.goo' + 'gle.com:19302' }] };
-    let room = '', user = '', pc = null, stream = null, activeSnap = null, pendingType = null;
+    const rtcConfig = {
+      iceServers: [
+        { urls: 'stun:' + 'stun.l.goo' + 'gle.com:19302' },
+        { urls: 'stun:' + 'stun1.l.goo' + 'gle.com:19302' }
+      ]
+    };
+
+    let room = sessionStorage.getItem('chat_room') || '';
+    let user = sessionStorage.getItem('chat_user') || '';
+    let pc = null;
+    let stream = null;
+    let camStream = null;
+    let activeSnap = null;
+    let pendingType = null;
+    let pendingIce = [];
 
     const showStatus = (t) => {
       const s = document.getElementById('status');
@@ -108,16 +130,28 @@
       s.style.display = t ? 'block' : 'none';
     };
 
+    function enterRoomUI() {
+      document.getElementById('joinBox').style.display = 'none';
+      document.getElementById('chatScreen').style.display = 'flex';
+      socket.emit('join-room', { room, username: user });
+    }
+
     function joinChat() {
       user = document.getElementById('username').value.trim() || 'User';
       room = document.getElementById('room').value.trim() || 'dost123';
-      socket.emit('join-room', { room, username: user });
-      document.getElementById('joinBox').style.display = 'none';
-      document.getElementById('chatScreen').style.display = 'flex';
+      sessionStorage.setItem('chat_user', user);
+      sessionStorage.setItem('chat_room', room);
+      enterRoomUI();
+    }
+
+    if (room && user) {
+      document.getElementById('username').value = user;
+      document.getElementById('room').value = room;
+      enterRoomUI();
     }
 
     socket.on('connect', () => {
-      if (room) socket.emit('join-room', { room, username: user });
+      if (room && user) socket.emit('join-room', { room, username: user });
     });
 
     function toggleEmoji() {
@@ -126,7 +160,9 @@
     }
 
     document.getElementById('emojiBar').onclick = (e) => {
-      if (e.target.tagName === 'SPAN') document.getElementById('textInput').value += e.target.textContent;
+      if (e.target.tagName === 'SPAN') {
+        document.getElementById('textInput').value += e.target.textContent;
+      }
     };
 
     function sendText() {
@@ -143,14 +179,11 @@
       el.value = '';
     }
 
-    async function sendFile(el) {
-      const file = el.files[0];
-      if (!file) return;
+    async function uploadBlob(blob, filename) {
       const fd = new FormData();
-      fd.append('file', file);
+      fd.append('file', blob, filename);
       const res = await fetch('/upload', { method: 'POST', body: fd });
       const data = await res.json();
-      el.value = '';
       if (!res.ok) return alert(data.error || 'Upload fail');
       socket.emit('chat-message', {
         room,
@@ -161,6 +194,47 @@
         viewOnce: document.getElementById('viewOnce').checked,
         disappear: document.getElementById('disappear').checked
       });
+    }
+
+    async function sendFile(el) {
+      const file = el.files[0];
+      if (!file) return;
+      el.value = '';
+      await uploadBlob(file, file.name);
+    }
+
+    async function openCameraSnap() {
+      try {
+        camStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: 'environment' },
+          audio: false
+        });
+        document.getElementById('camPreview').srcObject = camStream;
+        document.getElementById('camModal').style.display = 'flex';
+      } catch (e) {
+        document.getElementById('fallbackCam').click();
+      }
+    }
+
+    function closeCameraSnap() {
+      if (camStream) {
+        camStream.getTracks().forEach((t) => t.stop());
+        camStream = null;
+      }
+ document.getElementById('camModal').style.display = 'none';
+    }
+
+    function captureAndSendSnap() {
+      const video = document.getElementById('camPreview');
+      if (!video.videoWidth) return;
+      const canvas = document.createElement('canvas');
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      canvas.getContext('2d').drawImage(video, 0, 0);
+      closeCameraSnap();
+      canvas.toBlob(async (blob) => {
+        if (blob) await uploadBlob(blob, `snap_${Date.now()}.jpg`);
+      }, 'image/jpeg', 0.85);
     }
 
     socket.on('system-message', (text) => {
@@ -210,3 +284,181 @@
 
     function openSnap(m) {
       activeSnap = m;
+      const c = document.getElementById('snapContent');
+      c.innerHTML = '';
+      if (m.type === 'image') {
+        const img = document.createElement('img');
+        img.src = m.fileUrl;
+        c.appendChild(img);
+      } else {
+        const a = document.createElement('a');
+        a.href = m.fileUrl;
+        a.target = '_blank';
+        a.style.color = '#fffc00';
+        a.textContent = `PDF: ${m.fileName}`;
+        c.appendChild(a);
+      }
+      document.getElementById('snapModal').style.display = 'flex';
+    }
+
+    function closeSnap() {
+      document.getElementById('snapModal').style.display = 'none';
+      if (activeSnap) {
+        socket.emit('snap-opened', { room, messageId: activeSnap.id, fileUrl: activeSnap.fileUrl });
+        activeSnap = null;
+      }
+    }
+
+    socket.on('remove-message', ({ messageId }) => {
+      const el = document.getElementById('msg_' + messageId);
+      if (el) el.remove();
+    });
+
+    function callUser(callType) {
+      if (!room) return;
+      showStatus(`${callType === 'video' ? 'Video' : 'Audio'} call ja rahi hai...`);
+      socket.emit('call-request', { room, callType, from: user });
+    }
+
+    socket.on('call-request', ({ callType, from }) => {
+      pendingType = callType;
+      document.getElementById('incomingText').textContent = `${from} ki ${callType} call aa rahi hai`;
+      document.getElementById('incomingModal').style.display = 'flex';
+    });
+
+    async function getSafeMedia(wantVideo) {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        return new MediaStream();
+      }
+      try {
+        return await navigator.mediaDevices.getUserMedia({ audio: true, video: wantVideo });
+      } catch (e1) {
+        if (wantVideo) {
+          try {
+            return await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+          } catch (e2) {}
+        }
+        try {
+          return await navigator.mediaDevices.getUserMedia({ audio: false, video: wantVideo });
+        } catch (e3) {
+          return new MediaStream();
+        }
+      }
+    }
+
+    async function setupPeer(callType) {
+      stopMedia();
+      pendingIce = [];
+      document.getElementById('videos').style.display = callType === 'video' ? 'flex' : 'none';
+      stream = await getSafeMedia(callType === 'video');
+      const localVid = document.getElementById('localVideo');
+      localVid.srcObject = stream;
+      localVid.play().catch(() => {});
+
+      pc = new RTCPeerConnection(rtcConfig);
+      const tracks = stream.getTracks();
+      if (tracks.length > 0) {
+        tracks.forEach((tr) => pc.addTrack(tr, stream));
+      } else {
+        pc.addTransceiver('audio', { direction: 'recvonly' });
+        if (callType === 'video') {
+          pc.addTransceiver('video', { direction: 'recvonly' });
+        }
+      }
+
+      pc.ontrack = (e) => {
+        const remoteStream = (e.streams && e.streams[0]) ? e.streams[0] : new MediaStream([e.track]);
+        const rv = document.getElementById('remoteVideo');
+        const ra = document.getElementById('remoteAudio');
+        rv.srcObject = remoteStream;
+        ra.srcObject = remoteStream;
+        rv.play().catch(() => {});
+        ra.play().catch(() => {});
+        showStatus(callType === 'video' ? 'Video call connected' : 'Audio call connected');
+      };
+
+      pc.onicecandidate = (e) => {
+        if (e.candidate) socket.emit('webrtc-ice', { room, candidate: e.candidate });
+      };
+    }
+
+    async function flushIce() {
+      while (pendingIce.length && pc && pc.remoteDescription) {
+        const c = pendingIce.shift();
+        try { await pc.addIceCandidate(c); } catch (e) {}
+      }
+    }
+
+    async function acceptCall() {
+      document.getElementById('incomingModal').style.display = 'none';
+      const t = pendingType || 'video';
+      pendingType = null;
+      await setupPeer(t);
+      showStatus('Call jud rahi hai...');
+      socket.emit('call-accepted', { room, callType: t });
+    }
+
+    function rejectCall() {
+      document.getElementById('incomingModal').style.display = 'none';
+      pendingType = null;
+      socket.emit('call-rejected', { room, by: user });
+    }
+
+    socket.on('call-rejected', ({ by }) => {
+      showStatus(`${by} ne call kaat di`);
+      setTimeout(() => showStatus(''), 2000);
+    });
+
+    socket.on('call-accepted', async ({ callType }) => {
+      await setupPeer(callType);
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      socket.emit('webrtc-offer', { room, offer, callType });
+    });
+
+    socket.on('webrtc-offer', async ({ offer, callType }) => {
+      if (!pc) await setupPeer(callType);
+      await pc.setRemoteDescription(offer);
+      await flushIce();
+      const answer = await pc.createAnswer();
+      await pc.setLocalDescription(answer);
+      socket.emit('webrtc-answer', { room, answer });
+    });
+
+    socket.on('webrtc-answer', async ({ answer }) => {
+      if (!pc) return;
+      await pc.setRemoteDescription(answer);
+      await flushIce();
+    });
+
+    socket.on('webrtc-ice', async ({ candidate }) => {
+      if (!pc || !pc.remoteDescription) {
+        pendingIce.push(candidate);
+        return;
+      }
+      try { await pc.addIceCandidate(candidate); } catch (e) {}
+    });
+
+    function stopMedia() {
+      if (pc) { pc.close(); pc = null; }
+      if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; }
+      document.getElementById('remoteVideo').srcObject = null;
+      document.getElementById('remoteAudio').srcObject = null;
+      document.getElementById('videos').style.display = 'none';
+    }
+
+    function hangUp() {
+      stopMedia();
+      document.getElementById('incomingModal').style.display = 'none';
+      showStatus('');
+      socket.emit('end-call', { room });
+    }
+
+    socket.on('end-call', () => {
+      stopMedia();
+      document.getElementById('incomingModal').style.display = 'none';
+      showStatus('');
+    });
+  </script>
+</body>
+</html>
